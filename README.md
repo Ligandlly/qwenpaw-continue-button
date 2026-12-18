@@ -15,7 +15,7 @@ itself is produced by QwenPaw's `IterationGate`
 ### From a GitHub release
 
 ```bash
-qwenpaw plugin install https://github.com/Ligandlly/qwenpaw-continue-button/releases/latest/download/qwenpaw-continue-button-1.0.0.zip
+qwenpaw plugin install https://github.com/Ligandlly/qwenpaw-continue-button/releases/latest/download/qwenpaw-continue-button-1.1.0.zip
 ```
 
 ### From this directory (recommended when QwenPaw is stopped)
@@ -32,9 +32,9 @@ qwenpaw plugin install .
 npm install
 npm run package
 # Uploads through the running QwenPaw API (hot install):
-qwenpaw plugin install qwenpaw-continue-button-1.0.0.zip
+qwenpaw plugin install qwenpaw-continue-button-1.1.0.zip
 # Or host the zip and install from its URL:
-qwenpaw plugin install https://example.com/qwenpaw-continue-button-1.0.0.zip
+qwenpaw plugin install https://example.com/qwenpaw-continue-button-1.1.0.zip
 ```
 
 The zip has `plugin.json` at its root; QwenPaw accepts that layout for uploads
@@ -49,7 +49,9 @@ on the next start. Refresh the Console page after installing.
 1. Chat with an agent that keeps calling tools until it hits the iteration cap
    (for example, 100 iterations).
 2. The assistant response ends with `Max iterations (100) reached`.
-3. A **继续** button appears directly below that warning.
+3. A **继续** button appears directly below that warning. Before the button is
+   the explanation `已达到单次回复最大工具调用上限（100次），点击按钮以继续：`
+   (with the actual limit from the warning), and the button is on the next line.
 4. Click it. The plugin submits `继续` to the current agent and session; the
    new user message and the agent's next turn appear in the same conversation.
    The button is disabled while sending and after the message is submitted.
@@ -95,7 +97,7 @@ npm run check
 npm run package
 
 # 2. Commit the version bump / changes, then tag and push:
-VERSION=1.0.0
+VERSION=1.1.0
 git tag -a "v${VERSION}" -m "v${VERSION}"
 git push origin main --tags
 
@@ -105,11 +107,11 @@ gh release create "v${VERSION}" "qwenpaw-continue-button-${VERSION}.zip" \
   --notes "QwenPaw Continue Button v${VERSION}"
 ```
 
-For the current version (`1.0.0`), the release command is:
+For the current version (`1.1.0`), the release command is:
 
 ```bash
-gh release create v1.0.0 qwenpaw-continue-button-1.0.0.zip \
-  --title "v1.0.0" --notes "QwenPaw Continue Button v1.0.0"
+gh release create v1.1.0 qwenpaw-continue-button-1.1.0.zip \
+  --title "v1.1.0" --notes "QwenPaw Continue Button v1.1.0"
 ```
 
 When bumping the version, update `version` in `package.json` and `plugin.json`,
@@ -121,7 +123,7 @@ the zip filename in the `package` script, and the release install URL above.
 npm install
 npm run check      # typecheck + unit tests + production build
 npm run build      # outputs dist/index.js
-npm run package    # builds qwenpaw-continue-button-1.0.0.zip
+npm run package    # builds qwenpaw-continue-button-1.1.0.zip
 qwenpaw plugin validate .
 ```
 

@@ -114,6 +114,50 @@ describe("qwenpaw continue button plugin", () => {
     expect(renderSlot({ data: warningResponse, isLast: true })).not.toBeNull();
   });
 
+  it("shows the explanation before the button and uses the detected limit", async () => {
+    const { registrations } = installHost();
+    await loadPlugin();
+
+    const { unmount } = render(
+      <>
+        {registrations[0].render({ data: warningResponse, isLast: true })}
+      </>,
+    );
+    const hint = screen.getByText(
+      "已达到单次回复最大工具调用上限（100次），点击按钮以继续：",
+    );
+    const button = screen.getByRole("button", { name: "继续" });
+    expect(
+      hint.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(hint.nextElementSibling).toBe(button);
+    expect((hint.parentElement as HTMLElement).style.flexDirection).toBe(
+      "column",
+    );
+    unmount();
+
+    const customLimitResponse = {
+      ...warningResponse,
+      id: "resp-3",
+      output: [
+        {
+          ...warningResponse.output[0],
+          content: [{ type: "text", text: "Max iterations (3) reached" }],
+        },
+      ],
+    };
+    render(
+      <>
+        {registrations[0].render({ data: customLimitResponse, isLast: true })}
+      </>,
+    );
+    expect(
+      screen.getByText(
+        "已达到单次回复最大工具调用上限（3次），点击按钮以继续：",
+      ),
+    ).toBeTruthy();
+  });
+
   it("sends '继续' with the current agent and session when clicked", async () => {
     const { registrations, submit, host } = installHost();
     await loadPlugin();

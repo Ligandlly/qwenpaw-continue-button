@@ -3,9 +3,9 @@
  * QwenPaw's IterationGate (`Max iterations (N) reached`).
  */
 
-/** Matches "Max iterations (100) reached" for any configured iteration cap. */
+/** Matches "Max iterations (100) reached" and captures the iteration cap. */
 export const MAX_ITERATIONS_WARNING_PATTERN =
-  /Max iterations\s*\(\d+\)\s*reached/;
+  /Max iterations\s*\((\d+)\)\s*reached/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -35,24 +35,38 @@ export function isMaxIterationsWarningText(text: string): boolean {
   return MAX_ITERATIONS_WARNING_PATTERN.test(text);
 }
 
+/** Return the iteration cap from the warning text, or null when absent. */
+export function getMaxIterationsFromText(text: string): number | null {
+  const match = text.match(MAX_ITERATIONS_WARNING_PATTERN);
+  return match ? Number(match[1]) : null;
+}
+
 /**
- * Return true when an assistant response card contains an assistant text
- * message with the max-iterations warning.
+ * Return the iteration cap when an assistant response card contains an
+ * assistant text message with the max-iterations warning, otherwise null.
  *
  * The Console response card shape is:
  *   { status: "completed", output: [{ role: "assistant", type: "message",
  *     content: [{ type: "text", text: "Max iterations (100) reached" }] }] }
  */
-export function responseHasMaxIterationsWarning(data: unknown): boolean {
-  if (!isRecord(data) || !Array.isArray(data.output)) return false;
-  return data.output.some((message) => {
-    if (!isRecord(message)) return false;
-    if (message.role !== "assistant") return false;
+export function getMaxIterationsWarning(data: unknown): number | null {
+  if (!isRecord(data) || !Array.isArray(data.output)) return null;
+  for (const message of data.output) {
+    if (!isRecord(message)) continue;
+    if (message.role !== "assistant") continue;
     if (typeof message.type === "string" && message.type !== "message") {
-      return false;
+      continue;
     }
-    return isMaxIterationsWarningText(extractMessageText(message.content));
-  });
+    const limit = getMaxIterationsFromText(
+      extractMessageText(message.content),
+    );
+    if (limit !== null) return limit;
+  }
+  return null;
+}
+
+export function responseHasMaxIterationsWarning(data: unknown): boolean {
+  return getMaxIterationsWarning(data) !== null;
 }
 
 /** True while the response is still being generated. */

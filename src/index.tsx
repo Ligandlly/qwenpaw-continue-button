@@ -7,12 +7,16 @@
  * the public `window.QwenPaw.chat.submit` API.
  */
 import {
+  getMaxIterationsWarning,
   isResponseInProgress,
-  responseHasMaxIterationsWarning,
 } from "./detect";
 
 const PLUGIN_ID = "qwenpaw-continue-button";
 const CONTINUE_TEXT = "继续";
+
+function continueHint(maxIterations: number): string {
+  return `已达到单次回复最大工具调用上限（${maxIterations}次），点击按钮以继续：`;
+}
 
 type SendStatus = "idle" | "sending" | "sent" | "error";
 
@@ -36,7 +40,7 @@ export function registerContinueButton(): { dispose(): void } | undefined {
   // StrictMode double-mount) cannot submit duplicates.
   const sentResponseIds = new Set<string>();
 
-  function ContinueButton(props: { responseId: string }) {
+  function ContinueButton(props: { responseId: string; maxIterations: number }) {
     const [status, setStatus] = React.useState<SendStatus>(() =>
       sentResponseIds.has(props.responseId) ? "sent" : "idle",
     );
@@ -90,9 +94,12 @@ export function registerContinueButton(): { dispose(): void } | undefined {
           display: "flex",
           flexDirection: "column",
           alignItems: "flex-start",
-          gap: 4,
+          gap: 8,
         }}
       >
+        <div style={{ fontSize: 14, lineHeight: 1.6 }}>
+          {continueHint(props.maxIterations)}
+        </div>
         <Button
           size="small"
           type="primary"
@@ -117,13 +124,16 @@ export function registerContinueButton(): { dispose(): void } | undefined {
   return qwenpaw.chat.response.append(
     PLUGIN_ID,
     ({ data }) => {
-      if (
-        !responseHasMaxIterationsWarning(data) ||
-        isResponseInProgress(data)
-      ) {
+      const maxIterations = getMaxIterationsWarning(data);
+      if (maxIterations === null || isResponseInProgress(data)) {
         return null;
       }
-      return <ContinueButton responseId={responseKey(data)} />;
+      return (
+        <ContinueButton
+          responseId={responseKey(data)}
+          maxIterations={maxIterations}
+        />
+      );
     },
     { id: `${PLUGIN_ID}.continue`, order: 10 },
   );

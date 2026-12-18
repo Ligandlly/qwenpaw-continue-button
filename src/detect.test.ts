@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   extractMessageText,
+  getMaxIterationsFromText,
+  getMaxIterationsWarning,
   isMaxIterationsWarningText,
   isResponseInProgress,
   responseHasMaxIterationsWarning,
@@ -90,6 +92,23 @@ describe("max-iterations warning detection", () => {
     expect(responseHasMaxIterationsWarning({})).toBe(false);
     expect(responseHasMaxIterationsWarning({ output: "nope" })).toBe(false);
     expect(extractMessageText([{ type: "image" }, null, { text: "hi" }])).toBe("hi");
+  });
+
+  it("extracts the iteration cap from the warning", () => {
+    expect(
+      getMaxIterationsWarning(warningOutput("Max iterations (100) reached")),
+    ).toBe(100);
+    expect(
+      getMaxIterationsWarning(warningOutput("Max iterations (3) reached")),
+    ).toBe(3);
+    expect(getMaxIterationsWarning(warningOutput("All done!"))).toBeNull();
+    expect(
+      getMaxIterationsWarning(
+        warningOutput("Max iterations (100) reached", { role: "tool" }),
+      ),
+    ).toBeNull();
+    expect(getMaxIterationsFromText("Max iterations (7) reached")).toBe(7);
+    expect(getMaxIterationsFromText("no warning here")).toBeNull();
   });
 
   it("detects in-progress responses", () => {
