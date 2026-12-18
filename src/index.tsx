@@ -1,0 +1,132 @@
+/**
+ * QwenPaw Continue Button plugin.
+ *
+ * When an assistant response contains the iteration-limit warning emitted by
+ * QwenPaw ("Max iterations (N) reached"), this plugin renders a "继续" button
+ * below the response. Clicking it submits "继续" to the current agent through
+ * the public `window.QwenPaw.chat.submit` API.
+ */
+import {
+  isResponseInProgress,
+  responseHasMaxIterationsWarning,
+} from "./detect";
+
+const PLUGIN_ID = "qwenpaw-continue-button";
+const CONTINUE_TEXT = "继续";
+
+type SendStatus = "idle" | "sending" | "sent" | "error";
+
+function responseKey(data: Record<string, unknown>): string {
+  return typeof data.id === "string" && data.id ? data.id : "unknown";
+}
+
+export function registerContinueButton(): { dispose(): void } | undefined {
+  const qwenpaw = window.QwenPaw;
+  if (!qwenpaw?.host || !qwenpaw.chat?.response?.append) {
+    console.warn(
+      `[${PLUGIN_ID}] QwenPaw frontend SDK is unavailable; plugin not registered.`,
+    );
+    return undefined;
+  }
+
+  const { React, antd } = qwenpaw.host;
+  const Button = antd.Button;
+
+  // Remember which response cards already sent "继续" so a remount (and
+  // StrictMode double-mount) cannot submit duplicates.
+  const sentResponseIds = new Set<string>();
+
+  function ContinueButton(props: { responseId: string }) {
+    const [status, setStatus] = React.useState<SendStatus>(() =>
+      sentResponseIds.has(props.responseId) ? "sent" : "idle",
+    );
+    const [errorMessage, setErrorMessage] = React.useState("");
+
+    const handleClick = async () => {
+      if (status === "sending" || status === "sent") return;
+
+      const current = window.QwenPaw;
+      const host = current?.host;
+      const chat = current?.chat;
+      const agentId = host?.getSelectedAgentId?.() ?? "";
+      const sessionId = host?.getCurrentSessionId?.() ?? "";
+
+      if (!agentId || !sessionId) {
+        setStatus("error");
+        setErrorMessage("无法获取当前会话，请刷新页面后重试。");
+        return;
+      }
+      if (!chat || typeof chat.submit !== "function") {
+        setStatus("error");
+        setErrorMessage("当前 QwenPaw 版本不支持发送消息，请升级后重试。");
+        return;
+      }
+
+      setStatus("sending");
+      setErrorMessage("");
+      try {
+        await chat.submit(PLUGIN_ID, {
+          query: CONTINUE_TEXT,
+          agentId,
+          sessionId,
+        });
+        sentResponseIds.add(props.responseId);
+        setStatus("sent");
+      } catch (error) {
+        console.error(`[${PLUGIN_ID}] failed to send continue message`, error);
+        setStatus("error");
+        setErrorMessage(
+          error instanceof Error && error.message
+            ? error.message
+            : "发送失败，请稍后重试。",
+        );
+      }
+    };
+
+    return (
+      <div
+        style={{
+          marginTop: 8,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-start",
+          gap: 4,
+        }}
+      >
+        <Button
+          size="small"
+          type="primary"
+          loading={status === "sending"}
+          disabled={status === "sending" || status === "sent"}
+          onClick={handleClick}
+          autoInsertSpace={false}
+          data-qwenpaw-continue-button="true"
+          aria-label={CONTINUE_TEXT}
+        >
+          {CONTINUE_TEXT}
+        </Button>
+        {status === "error" && errorMessage ? (
+          <span role="alert" style={{ fontSize: 12, opacity: 0.8 }}>
+            {`发送失败：${errorMessage}`}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
+
+  return qwenpaw.chat.response.append(
+    PLUGIN_ID,
+    ({ data }) => {
+      if (
+        !responseHasMaxIterationsWarning(data) ||
+        isResponseInProgress(data)
+      ) {
+        return null;
+      }
+      return <ContinueButton responseId={responseKey(data)} />;
+    },
+    { id: `${PLUGIN_ID}.continue`, order: 10 },
+  );
+}
+
+registerContinueButton();
