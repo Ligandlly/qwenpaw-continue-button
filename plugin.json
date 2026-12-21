@@ -3,7 +3,7 @@
   "name": "Continue Button",
   "version": "1.1.0",
   "type": "frontend",
-  "description": "Shows a '继续' button below the 'Max iterations (N) reached' warning; clicking it sends '继续' to the current agent. / 在 'Max iterations (N) reached' 警告下方显示“继续”按钮，点击后向当前智能体发送“继续”。",
+  "description": "Shows a hint and a '继续' button below the 'Max iterations (N) reached' warning and LLM/first-token timeout errors; clicking it sends '继续' to the current agent. / 在 'Max iterations (N) reached' 警告以及 LLM 超时、首 token 超时错误下方显示提示和“继续”按钮，点击后向当前智能体发送“继续”。",
   "author": "QwenPaw Community",
   "entry": {
     "frontend": "dist/index.js"

@@ -2,20 +2,29 @@
  * QwenPaw Continue Button plugin.
  *
  * When an assistant response contains the iteration-limit warning emitted by
- * QwenPaw ("Max iterations (N) reached"), this plugin renders a "继续" button
- * below the response. Clicking it submits "继续" to the current agent through
- * the public `window.QwenPaw.chat.submit` API.
+ * QwenPaw ("Max iterations (N) reached") or fails with an LLM / first-token
+ * timeout, this plugin renders a hint and a "继续" button below the response.
+ * Clicking it submits "继续" to the current agent through the public
+ * `window.QwenPaw.chat.submit` API.
  */
 import {
   getMaxIterationsWarning,
+  getTimeoutWarning,
   isResponseInProgress,
+  type TimeoutWarningKind,
 } from "./detect";
 
 const PLUGIN_ID = "qwenpaw-continue-button";
 const CONTINUE_TEXT = "继续";
 
-function continueHint(maxIterations: number): string {
+function maxIterationsHint(maxIterations: number): string {
   return `已达到单次回复最大工具调用上限（${maxIterations}次），点击按钮以继续：`;
+}
+
+function timeoutHint(kind: TimeoutWarningKind): string {
+  return kind === "first_token_timeout"
+    ? "首 token 超时，点击按钮以继续："
+    : "LLM 超时，点击按钮以继续：";
 }
 
 type SendStatus = "idle" | "sending" | "sent" | "error";
@@ -40,7 +49,7 @@ export function registerContinueButton(): { dispose(): void } | undefined {
   // StrictMode double-mount) cannot submit duplicates.
   const sentResponseIds = new Set<string>();
 
-  function ContinueButton(props: { responseId: string; maxIterations: number }) {
+  function ContinueButton(props: { responseId: string; hint: string }) {
     const [status, setStatus] = React.useState<SendStatus>(() =>
       sentResponseIds.has(props.responseId) ? "sent" : "idle",
     );
@@ -97,9 +106,7 @@ export function registerContinueButton(): { dispose(): void } | undefined {
           gap: 8,
         }}
       >
-        <div style={{ fontSize: 14, lineHeight: 1.6 }}>
-          {continueHint(props.maxIterations)}
-        </div>
+        <div style={{ fontSize: 14, lineHeight: 1.6 }}>{props.hint}</div>
         <Button
           size="small"
           type="primary"
@@ -124,15 +131,20 @@ export function registerContinueButton(): { dispose(): void } | undefined {
   return qwenpaw.chat.response.append(
     PLUGIN_ID,
     ({ data }) => {
+      if (isResponseInProgress(data)) return null;
+
       const maxIterations = getMaxIterationsWarning(data);
-      if (maxIterations === null || isResponseInProgress(data)) {
-        return null;
+      let hint: string | null = null;
+      if (maxIterations !== null) {
+        hint = maxIterationsHint(maxIterations);
+      } else {
+        const timeoutKind = getTimeoutWarning(data);
+        if (timeoutKind !== null) hint = timeoutHint(timeoutKind);
       }
+      if (hint === null) return null;
+
       return (
-        <ContinueButton
-          responseId={responseKey(data)}
-          maxIterations={maxIterations}
-        />
+        <ContinueButton responseId={responseKey(data)} hint={hint} />
       );
     },
     { id: `${PLUGIN_ID}.continue`, order: 10 },

@@ -3,9 +3,11 @@ import {
   extractMessageText,
   getMaxIterationsFromText,
   getMaxIterationsWarning,
+  getTimeoutWarning,
   isMaxIterationsWarningText,
   isResponseInProgress,
   responseHasMaxIterationsWarning,
+  responseHasTimeoutWarning,
 } from "./detect";
 
 const warningOutput = (text: string, overrides: Record<string, unknown> = {}) => ({
@@ -116,5 +118,142 @@ describe("max-iterations warning detection", () => {
     expect(isResponseInProgress({ status: "in_progress" })).toBe(true);
     expect(isResponseInProgress({ status: "completed" })).toBe(false);
     expect(isResponseInProgress({})).toBe(false);
+  });
+});
+
+describe("timeout warning detection", () => {
+  const failedResponse = (error: Record<string, unknown>) => ({
+    id: "resp-timeout",
+    status: "failed",
+    output: [],
+    error,
+  });
+
+  it("recognises a generic LLM timeout", () => {
+    const data = failedResponse({
+      code: "MODEL_TIMEOUT",
+      message: "Model 'qwen3' timed out. Reason: Request timed out.",
+    });
+    expect(getTimeoutWarning(data)).toBe("llm_timeout");
+    expect(responseHasTimeoutWarning(data)).toBe(true);
+  });
+
+  it("recognises a first-token stream timeout", () => {
+    const data = failedResponse({
+      code: "MODEL_TIMEOUT",
+      message:
+        "Model 'qwen3' timed out. Reason: LLM stream for prov:model produced no content for 30s. Set QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT to adjust this timeout",
+    });
+    expect(getTimeoutWarning(data)).toBe("first_token_timeout");
+    expect(responseHasTimeoutWarning(data)).toBe(true);
+  });
+
+  it("recognises timeouts from error messages in output", () => {
+    expect(
+      getTimeoutWarning({
+        id: "resp-err",
+        status: "failed",
+        output: [
+          {
+            id: "err-1",
+            role: "assistant",
+            type: "error",
+            status: "failed",
+            code: "MODEL_TIMEOUT",
+            message: "Model 'qwen3' timed out",
+          },
+        ],
+      }),
+    ).toBe("llm_timeout");
+    expect(
+      getTimeoutWarning({
+        id: "resp-first-token",
+        status: "failed",
+        output: [
+          {
+            id: "err-2",
+            role: "assistant",
+            type: "error",
+            code: "MODEL_TIMEOUT",
+            message: "首token超时",
+          },
+        ],
+      }),
+    ).toBe("first_token_timeout");
+  });
+
+  it("recognises raw and Chinese timeout messages", () => {
+    expect(
+      getTimeoutWarning({
+        id: "resp-raw",
+        status: "failed",
+        error: "Request timeout while waiting for model response",
+      }),
+    ).toBe("llm_timeout");
+    expect(
+      getTimeoutWarning({
+        id: "resp-zh",
+        status: "failed",
+        error: { message: "LLM 请求超时" },
+      }),
+    ).toBe("llm_timeout");
+    expect(
+      getTimeoutWarning({
+        id: "resp-first-content-raw",
+        status: "failed",
+        error: "LLM stream for prov:model produced no content for 30s",
+      }),
+    ).toBe("first_token_timeout");
+    expect(
+      getTimeoutWarning({
+        id: "resp-idle",
+        status: "failed",
+        error:
+          "Model 'qwen3' timed out. Reason: LLM stream for prov:model produced no content for 30s. Set QWENPAW_LLM_STREAM_IDLE_TIMEOUT to adjust this timeout",
+      }),
+    ).toBe("llm_timeout");
+  });
+
+  it("recognises timeout text in failed assistant messages", () => {
+    expect(
+      getTimeoutWarning({
+        id: "resp-failed-message",
+        status: "failed",
+        output: [
+          {
+            id: "msg-1",
+            role: "assistant",
+            type: "message",
+            content: [{ type: "text", text: "Model 'qwen3' timed out" }],
+          },
+        ],
+      }),
+    ).toBe("llm_timeout");
+  });
+
+  it("ignores non-timeout errors and ordinary assistant text", () => {
+    expect(
+      getTimeoutWarning(
+        failedResponse({
+          code: "MODEL_EXECUTION_ERROR",
+          message: "Model 'qwen3' execution failed. Reason: 500",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      getTimeoutWarning({
+        id: "resp-text",
+        status: "completed",
+        output: [
+          {
+            role: "assistant",
+            type: "message",
+            content: [{ type: "text", text: "The request timed out earlier." }],
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect(getTimeoutWarning(null)).toBeNull();
+    expect(getTimeoutWarning({})).toBeNull();
   });
 });

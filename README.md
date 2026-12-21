@@ -1,14 +1,18 @@
 # QwenPaw Continue Button
 
-A QwenPaw frontend plugin that adds a **继续** button below the warning QwenPaw
-shows when an agent reaches its tool-call iteration limit:
+A QwenPaw frontend plugin that adds a hint and a **继续** button below the
+warning QwenPaw shows when an agent reaches its tool-call iteration limit, and
+below LLM timeout / first-token timeout error cards:
 
 > Max iterations (100) reached
+>
+> Model 'qwen3' timed out. Reason: ...
 
 Clicking **继续** sends the message `继续` to the current agent through the
-Console's own message queue, just like typing it in the composer. The warning
-itself is produced by QwenPaw's `IterationGate`
-(`src/qwenpaw/loop/gates/iteration.py`).
+Console's own message queue, just like typing it in the composer. The
+iteration warning itself is produced by QwenPaw's `IterationGate`
+(`src/qwenpaw/loop/gates/iteration.py`); timeout errors come from QwenPaw's
+model error normalization (`MODEL_TIMEOUT`).
 
 ## Installation
 
@@ -58,7 +62,9 @@ on the next start. Refresh the Console page after installing.
 
 The button appears for any iteration limit (`Max iterations (N) reached`), on
 completed assistant responses. It is hidden while the warning is still
-streaming. If submitting fails (for example the conversation is not ready or
+streaming. It also appears on failed responses caused by an LLM timeout or a
+first-token (first-content) stream timeout, with a matching timeout hint above
+the button. If submitting fails (for example the conversation is not ready or
 the send queue is full), the failure reason is shown under the button and the
 button can be retried.
 
@@ -68,9 +74,13 @@ button can be retried.
   `window.QwenPaw.chat.response.append("qwenpaw-continue-button", ...)`.
 - Uses `window.QwenPaw.chat.response.append`'s response `data.output` to detect
   an assistant `message` whose text contains
-  `Max iterations (N) reached` (see `src/detect.ts`).
+  `Max iterations (N) reached`, and checks failed response `data.error` /
+  error output messages for `MODEL_TIMEOUT` and first-token stream timeout
+  markers such as `QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT`
+  (see `src/detect.ts`).
 - Renders an Ant Design `Button` (from `window.QwenPaw.host.antd`) in the
-  response footer, directly after the warning and before the copy/time actions.
+  response footer, directly after the warning or error card and before the
+  copy/time actions.
 - On click, reads `getSelectedAgentId()` / `getCurrentSessionId()` from
   `window.QwenPaw.host` and calls
   `window.QwenPaw.chat.submit(pluginId, { query: "继续", agentId, sessionId })`.

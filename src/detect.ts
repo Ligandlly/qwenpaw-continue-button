@@ -1,11 +1,25 @@
 /**
- * Pure helpers for recognising the iteration-limit warning emitted by
- * QwenPaw's IterationGate (`Max iterations (N) reached`).
+ * Pure helpers for recognising terminal response conditions that offer a
+ * "继续" button: the iteration-limit warning emitted by QwenPaw's IterationGate
+ * (`Max iterations (N) reached`) and LLM timeout errors.
  */
 
 /** Matches "Max iterations (100) reached" and captures the iteration cap. */
 export const MAX_ITERATIONS_WARNING_PATTERN =
   /Max iterations\s*\((\d+)\)\s*reached/;
+
+/** Error kinds shown on a failed response card for timeout failures. */
+export type TimeoutWarningKind = "llm_timeout" | "first_token_timeout";
+
+const FIRST_TOKEN_TIMEOUT_PATTERN =
+  /QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT|FIRST[_\s-]*(?:CONTENT|TOKEN)[_\s-]*TIMEOUT|first\s+(?:content|token|chunk)\s+(?:timeout|timed\s+out)|stream\s+startup\s+timed\s+out|首\s*(?:个|段|字|包)?\s*(?:token|词元|内容|响应)?\s*(?:响应|输出)?\s*超时/i;
+
+const STREAM_IDLE_TIMEOUT_PATTERN = /QWENPAW_LLM_STREAM_IDLE_TIMEOUT/i;
+
+const TIMEOUT_CODE_PATTERN = /timeout|timed[\s_-]*out|deadline/i;
+
+const TIMEOUT_MESSAGE_PATTERN =
+  /timed?\s*out|time\s*out|timeout|deadline\s+exceeded|超时/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -67,6 +81,131 @@ export function getMaxIterationsWarning(data: unknown): number | null {
 
 export function responseHasMaxIterationsWarning(data: unknown): boolean {
   return getMaxIterationsWarning(data) !== null;
+}
+
+interface ErrorDetail {
+  code: string;
+  message: string;
+}
+
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+function addErrorDetail(
+  details: ErrorDetail[],
+  code: string,
+  message: string,
+): void {
+  if (code || message) details.push({ code, message });
+}
+
+function collectResponseErrorDetails(data: unknown): ErrorDetail[] {
+  if (!isRecord(data)) return [];
+  const details: ErrorDetail[] = [];
+
+  const addFromErrorValue = (value: unknown): void => {
+    if (typeof value === "string") {
+      addErrorDetail(details, "", value);
+      return;
+    }
+    if (!isRecord(value)) return;
+    const code = firstString(value.code, value.error_code, value.type);
+    const message =
+      firstString(value.message, value.detail, value.description) ||
+      extractMessageText(value.content);
+    addErrorDetail(details, code, message);
+  };
+
+  if ("error" in data) addFromErrorValue(data.error);
+
+  // Some Console paths surface the error fields directly on the response.
+  if (
+    typeof data.status === "string" &&
+    data.status.toLowerCase() === "failed"
+  ) {
+    addErrorDetail(
+      details,
+      firstString(data.code, data.error_code),
+      firstString(data.message, data.detail),
+    );
+  }
+
+  if (Array.isArray(data.output)) {
+    const responseFailed =
+      typeof data.status === "string" &&
+      data.status.toLowerCase() === "failed";
+    for (const message of data.output) {
+      if (!isRecord(message)) continue;
+      const type =
+        typeof message.type === "string" ? message.type.toLowerCase() : "";
+      const status =
+        typeof message.status === "string" ? message.status.toLowerCase() : "";
+      const role =
+        typeof message.role === "string" ? message.role.toLowerCase() : "";
+      const isExplicitError =
+        type === "error" ||
+        status === "failed" ||
+        status === "error" ||
+        message.is_error === true;
+      const hasErrorFields =
+        role === "assistant" &&
+        (typeof message.code === "string" ||
+          typeof message.error_code === "string");
+      const failedAssistantMessage =
+        responseFailed && role === "assistant" && type === "message";
+      if (!isExplicitError && !hasErrorFields && !failedAssistantMessage) {
+        continue;
+      }
+
+      const code = firstString(message.code, message.error_code);
+      const messageParts = [
+        firstString(message.message, message.detail),
+        typeof message.error === "string" ? message.error : "",
+        extractMessageText(message.content),
+      ].filter(Boolean);
+      addErrorDetail(details, code, messageParts.join("\n"));
+    }
+  }
+
+  return details;
+}
+
+/**
+ * Return the timeout kind when a failed response card reports an LLM timeout
+ * or a first-token (first-content) stream timeout, otherwise null.
+ *
+ * QwenPaw normalises both failures to `MODEL_TIMEOUT`; the first-token timeout
+ * reason mentions `QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT`.
+ */
+export function getTimeoutWarning(data: unknown): TimeoutWarningKind | null {
+  const details = collectResponseErrorDetails(data);
+  if (details.length === 0) return null;
+
+  const combined = details
+    .map((detail) => `${detail.code}\n${detail.message}`)
+    .join("\n");
+  if (
+    FIRST_TOKEN_TIMEOUT_PATTERN.test(combined) ||
+    (/produced no content/i.test(combined) &&
+      !STREAM_IDLE_TIMEOUT_PATTERN.test(combined))
+  ) {
+    return "first_token_timeout";
+  }
+
+  const isTimeout = details.some(
+    (detail) =>
+      TIMEOUT_CODE_PATTERN.test(detail.code) ||
+      TIMEOUT_MESSAGE_PATTERN.test(detail.message),
+  );
+  return isTimeout ? "llm_timeout" : null;
+}
+
+export function responseHasTimeoutWarning(data: unknown): boolean {
+  return getTimeoutWarning(data) !== null;
 }
 
 /** True while the response is still being generated. */
