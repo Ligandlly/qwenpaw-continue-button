@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   extractMessageText,
+  getIterationWarning,
   getMaxIterationsFromText,
   getMaxIterationsWarning,
   getTimeoutWarning,
+  isAgentMaxIterationsWarningText,
   isMaxIterationsWarningText,
   isResponseInProgress,
+  responseHasIterationWarning,
   responseHasMaxIterationsWarning,
   responseHasTimeoutWarning,
 } from "./detect";
@@ -118,6 +121,83 @@ describe("max-iterations warning detection", () => {
     expect(isResponseInProgress({ status: "in_progress" })).toBe(true);
     expect(isResponseInProgress({ status: "completed" })).toBe(false);
     expect(isResponseInProgress({})).toBe(false);
+  });
+});
+
+describe("agent max-iterations warning detection", () => {
+  const envelopeWarning =
+    "[Warning] Agent 'default' has reached the maximum number of iterations.";
+
+  it("recognises the envelope warning text in several spellings", () => {
+    expect(isAgentMaxIterationsWarningText(envelopeWarning)).toBe(true);
+    expect(
+      isAgentMaxIterationsWarningText(
+        "[warning] Agent xxx has reached the maximum number of iterations",
+      ),
+    ).toBe(true);
+    expect(
+      isAgentMaxIterationsWarningText(
+        '[WARNING] Agent "my agent" has reached the maximum number of iterations.',
+      ),
+    ).toBe(true);
+    expect(
+      isAgentMaxIterationsWarningText("Max iterations (100) reached"),
+    ).toBe(false);
+    expect(isAgentMaxIterationsWarningText("All done!")).toBe(false);
+  });
+
+  it("detects the warning in assistant text messages", () => {
+    expect(responseHasIterationWarning(warningOutput(envelopeWarning))).toBe(
+      true,
+    );
+    expect(responseHasMaxIterationsWarning(warningOutput(envelopeWarning))).toBe(
+      true,
+    );
+    expect(getIterationWarning(warningOutput(envelopeWarning))).toEqual({
+      kind: "agent_max_iterations",
+      limit: null,
+    });
+    expect(getMaxIterationsWarning(warningOutput(envelopeWarning))).toBeNull();
+    expect(
+      getIterationWarning(warningOutput("Max iterations (100) reached")),
+    ).toEqual({ kind: "max_iterations", limit: 100 });
+  });
+
+  it("finds the warning among several output messages", () => {
+    expect(
+      getIterationWarning({
+        id: "resp-envelope",
+        status: "completed",
+        output: [
+          { role: "assistant", type: "message", content: "working" },
+          { role: "assistant", type: "message", content: envelopeWarning },
+        ],
+      }),
+    ).toEqual({ kind: "agent_max_iterations", limit: null });
+  });
+
+  it("ignores warnings outside assistant text messages", () => {
+    expect(
+      responseHasIterationWarning(
+        warningOutput(envelopeWarning, { role: "tool" }),
+      ),
+    ).toBe(false);
+    expect(
+      responseHasIterationWarning({
+        ...warningOutput(envelopeWarning),
+        output: [
+          {
+            id: "m",
+            role: "assistant",
+            type: "function_call",
+            content: [{ type: "text", text: envelopeWarning }],
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(responseHasIterationWarning(null)).toBe(false);
+    expect(responseHasIterationWarning({})).toBe(false);
+    expect(responseHasIterationWarning({ output: "nope" })).toBe(false);
   });
 });
 

@@ -1,25 +1,28 @@
 # QwenPaw Continue Button
 
 A QwenPaw frontend plugin that adds a hint and a **继续** button below the
-warning QwenPaw shows when an agent reaches its tool-call iteration limit, and
-below LLM timeout / first-token timeout error cards:
+warnings QwenPaw shows when an agent reaches its iteration limit, and below LLM
+timeout / first-token timeout error cards:
 
 > Max iterations (100) reached
+>
+> [Warning] Agent 'default' has reached the maximum number of iterations.
 >
 > Model 'qwen3' timed out. Reason: ...
 
 Clicking **继续** sends the message `继续` to the current agent through the
 Console's own message queue, just like typing it in the composer. The
-iteration warning itself is produced by QwenPaw's `IterationGate`
-(`src/qwenpaw/loop/gates/iteration.py`); timeout errors come from QwenPaw's
-model error normalization (`MODEL_TIMEOUT`).
+iteration warnings are produced by QwenPaw's `IterationGate`
+(`src/qwenpaw/loop/gates/iteration.py`) and response envelope
+(`src/runtime/envelope.py`, `EXCEED_MAX_ITERS`); timeout errors come from
+QwenPaw's model error normalization (`MODEL_TIMEOUT`).
 
 ## Installation
 
 ### From a GitHub release
 
 ```bash
-qwenpaw plugin install https://github.com/Ligandlly/qwenpaw-continue-button/releases/latest/download/qwenpaw-continue-button-1.1.0.zip
+qwenpaw plugin install https://github.com/Ligandlly/qwenpaw-continue-button/releases/latest/download/qwenpaw-continue-button-1.1.1.zip
 ```
 
 ### From this directory (recommended when QwenPaw is stopped)
@@ -36,9 +39,9 @@ qwenpaw plugin install .
 npm install
 npm run package
 # Uploads through the running QwenPaw API (hot install):
-qwenpaw plugin install qwenpaw-continue-button-1.1.0.zip
+qwenpaw plugin install qwenpaw-continue-button-1.1.1.zip
 # Or host the zip and install from its URL:
-qwenpaw plugin install https://example.com/qwenpaw-continue-button-1.1.0.zip
+qwenpaw plugin install https://example.com/qwenpaw-continue-button-1.1.1.zip
 ```
 
 The zip has `plugin.json` at its root; QwenPaw accepts that layout for uploads
@@ -60,9 +63,13 @@ on the next start. Refresh the Console page after installing.
    new user message and the agent's next turn appear in the same conversation.
    The button is disabled while sending and after the message is submitted.
 
-The button appears for any iteration limit (`Max iterations (N) reached`), on
-completed assistant responses. It is hidden while the warning is still
-streaming. It also appears on failed responses caused by an LLM timeout or a
+The button appears for any iteration limit (`Max iterations (N) reached`) and
+for the response-envelope warning
+(`[Warning] Agent '<name>' has reached the maximum number of iterations.`,
+which does not state a numeric limit), on completed assistant responses. For
+the latter, the hint is `已达到单次回复最大迭代次数，点击按钮以继续：`. It is
+hidden while the warning is still streaming. It also appears on failed
+responses caused by an LLM timeout or a
 first-token (first-content) stream timeout, with a matching timeout hint above
 the button. If submitting fails (for example the conversation is not ready or
 the send queue is full), the failure reason is shown under the button and the
@@ -73,11 +80,12 @@ button can be retried.
 - Registers a chat response slot with
   `window.QwenPaw.chat.response.append("qwenpaw-continue-button", ...)`.
 - Uses `window.QwenPaw.chat.response.append`'s response `data.output` to detect
-  an assistant `message` whose text contains
-  `Max iterations (N) reached`, and checks failed response `data.error` /
-  error output messages for `MODEL_TIMEOUT` and first-token stream timeout
-  markers such as `QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT`
-  (see `src/detect.ts`).
+  an assistant `message` whose text contains either
+  `Max iterations (N) reached` or
+  `[Warning] Agent '<name>' has reached the maximum number of iterations.`,
+  and checks failed response `data.error` / error output messages for
+  `MODEL_TIMEOUT` and first-token stream timeout markers such as
+  `QWENPAW_LLM_STREAM_FIRST_CONTENT_TIMEOUT` (see `src/detect.ts`).
 - Renders an Ant Design `Button` (from `window.QwenPaw.host.antd`) in the
   response footer, directly after the warning or error card and before the
   copy/time actions.
@@ -107,7 +115,7 @@ npm run check
 npm run package
 
 # 2. Commit the version bump / changes, then tag and push:
-VERSION=1.1.0
+VERSION=1.1.1
 git tag -a "v${VERSION}" -m "v${VERSION}"
 git push origin main --tags
 
@@ -117,11 +125,11 @@ gh release create "v${VERSION}" "qwenpaw-continue-button-${VERSION}.zip" \
   --notes "QwenPaw Continue Button v${VERSION}"
 ```
 
-For the current version (`1.1.0`), the release command is:
+For the current version (`1.1.1`), the release command is:
 
 ```bash
-gh release create v1.1.0 qwenpaw-continue-button-1.1.0.zip \
-  --title "v1.1.0" --notes "QwenPaw Continue Button v1.1.0"
+gh release create v1.1.1 qwenpaw-continue-button-1.1.1.zip \
+  --title "v1.1.1" --notes "QwenPaw Continue Button v1.1.1"
 ```
 
 When bumping the version, update `version` in `package.json` and `plugin.json`,
@@ -133,7 +141,7 @@ the zip filename in the `package` script, and the release install URL above.
 npm install
 npm run check      # typecheck + unit tests + production build
 npm run build      # outputs dist/index.js
-npm run package    # builds qwenpaw-continue-button-1.1.0.zip
+npm run package    # builds qwenpaw-continue-button-1.1.1.zip
 qwenpaw plugin validate .
 ```
 
@@ -142,7 +150,7 @@ Project layout:
 ```
 plugin.json          QwenPaw plugin manifest (type: frontend)
 src/index.tsx        Chat response slot + Continue button component
-src/detect.ts        Max-iterations warning detection helpers
+src/detect.ts        Iteration-warning and timeout detection helpers
 src/qwenpaw.d.ts     Minimal typings for the QwenPaw frontend host API
 src/*.test.ts(x)     Unit tests (Vitest + jsdom)
 vite.config.ts       Vite library build (React classic runtime)

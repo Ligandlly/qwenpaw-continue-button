@@ -79,6 +79,24 @@ const warningResponse = {
   ],
 };
 
+const agentIterationWarningResponse = {
+  id: "resp-envelope",
+  status: "completed",
+  output: [
+    {
+      id: "msg-1",
+      role: "assistant",
+      type: "message",
+      content: [
+        {
+          type: "text",
+          text: "[Warning] Agent 'default' has reached the maximum number of iterations.",
+        },
+      ],
+    },
+  ],
+};
+
 const llmTimeoutResponse = {
   id: "resp-timeout",
   status: "failed",
@@ -138,6 +156,9 @@ describe("qwenpaw continue button plugin", () => {
     ).not.toBeNull();
     expect(
       renderSlot({ data: firstTokenTimeoutResponse, isLast: true }),
+    ).not.toBeNull();
+    expect(
+      renderSlot({ data: agentIterationWarningResponse, isLast: true }),
     ).not.toBeNull();
     expect(
       renderSlot({
@@ -250,6 +271,39 @@ describe("qwenpaw continue button plugin", () => {
         "已达到单次回复最大工具调用上限（3次），点击按钮以继续：",
       ),
     ).toBeTruthy();
+  });
+
+  it("shows the hint and continue button for the agent max-iterations warning", async () => {
+    const { registrations, submit } = installHost();
+    await loadPlugin();
+    const { render: renderSlot } = registrations[0];
+
+    expect(
+      renderSlot({
+        data: { ...agentIterationWarningResponse, status: "in_progress" },
+        isLast: true,
+      }),
+    ).toBeNull();
+
+    render(<>{renderSlot({ data: agentIterationWarningResponse, isLast: true })}</>);
+    const hint = screen.getByText("已达到单次回复最大迭代次数，点击按钮以继续：");
+    const button = screen.getByRole("button", { name: "继续" }) as HTMLButtonElement;
+    expect(
+      hint.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(hint.nextElementSibling).toBe(button);
+
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(submit).toHaveBeenCalledWith(PLUGIN_ID, {
+        query: "继续",
+        agentId: "agent-1",
+        sessionId: "session-1",
+      });
+    });
+    await waitFor(() => {
+      expect(button.disabled).toBe(true);
+    });
   });
 
   it("sends '继续' with the current agent and session when clicked", async () => {

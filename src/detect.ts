@@ -1,12 +1,22 @@
 /**
  * Pure helpers for recognising terminal response conditions that offer a
- * "继续" button: the iteration-limit warning emitted by QwenPaw's IterationGate
- * (`Max iterations (N) reached`) and LLM timeout errors.
+ * "继续" button: the iteration-limit warnings emitted by QwenPaw's
+ * IterationGate (`Max iterations (N) reached`) and response envelope
+ * (`[Warning] Agent '<name>' has reached the maximum number of iterations.`),
+ * plus LLM timeout errors.
  */
 
 /** Matches "Max iterations (100) reached" and captures the iteration cap. */
 export const MAX_ITERATIONS_WARNING_PATTERN =
   /Max iterations\s*\((\d+)\)\s*reached/;
+
+/**
+ * Matches the envelope warning for `EXCEED_MAX_ITERS`, e.g.
+ * "[Warning] Agent 'default' has reached the maximum number of iterations."
+ * The agent name may be quoted (possibly with spaces) or bare.
+ */
+export const AGENT_MAX_ITERATIONS_WARNING_PATTERN =
+  /\[\s*warning\s*\]\s*Agent\s+(?:'[^']*'|"[^"]*"|`[^`]*`|\S+)\s+has\s+reached\s+the\s+maximum\s+number\s+of\s+iterations/i;
 
 /** Error kinds shown on a failed response card for timeout failures. */
 export type TimeoutWarningKind = "llm_timeout" | "first_token_timeout";
@@ -49,21 +59,34 @@ export function isMaxIterationsWarningText(text: string): boolean {
   return MAX_ITERATIONS_WARNING_PATTERN.test(text);
 }
 
+export function isAgentMaxIterationsWarningText(text: string): boolean {
+  return AGENT_MAX_ITERATIONS_WARNING_PATTERN.test(text);
+}
+
 /** Return the iteration cap from the warning text, or null when absent. */
 export function getMaxIterationsFromText(text: string): number | null {
   const match = text.match(MAX_ITERATIONS_WARNING_PATTERN);
   return match ? Number(match[1]) : null;
 }
 
+export interface IterationWarning {
+  kind: "max_iterations" | "agent_max_iterations";
+  /** Iteration cap when stated by the warning, otherwise null. */
+  limit: number | null;
+}
+
 /**
- * Return the iteration cap when an assistant response card contains an
- * assistant text message with the max-iterations warning, otherwise null.
+ * Return the iteration-limit warning when an assistant response card contains
+ * an assistant text message with either warning format, otherwise null.
  *
  * The Console response card shape is:
  *   { status: "completed", output: [{ role: "assistant", type: "message",
  *     content: [{ type: "text", text: "Max iterations (100) reached" }] }] }
+ *
+ * The response envelope emits:
+ *   "[Warning] Agent '<name>' has reached the maximum number of iterations."
  */
-export function getMaxIterationsWarning(data: unknown): number | null {
+export function getIterationWarning(data: unknown): IterationWarning | null {
   if (!isRecord(data) || !Array.isArray(data.output)) return null;
   for (const message of data.output) {
     if (!isRecord(message)) continue;
@@ -71,16 +94,27 @@ export function getMaxIterationsWarning(data: unknown): number | null {
     if (typeof message.type === "string" && message.type !== "message") {
       continue;
     }
-    const limit = getMaxIterationsFromText(
-      extractMessageText(message.content),
-    );
-    if (limit !== null) return limit;
+    const text = extractMessageText(message.content);
+    const limit = getMaxIterationsFromText(text);
+    if (limit !== null) return { kind: "max_iterations", limit };
+    if (isAgentMaxIterationsWarningText(text)) {
+      return { kind: "agent_max_iterations", limit: null };
+    }
   }
   return null;
 }
 
+/** Return the iteration cap from the "Max iterations (N) reached" warning. */
+export function getMaxIterationsWarning(data: unknown): number | null {
+  return getIterationWarning(data)?.limit ?? null;
+}
+
+export function responseHasIterationWarning(data: unknown): boolean {
+  return getIterationWarning(data) !== null;
+}
+
 export function responseHasMaxIterationsWarning(data: unknown): boolean {
-  return getMaxIterationsWarning(data) !== null;
+  return responseHasIterationWarning(data);
 }
 
 interface ErrorDetail {

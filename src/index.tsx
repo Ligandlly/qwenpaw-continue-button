@@ -1,24 +1,28 @@
 /**
  * QwenPaw Continue Button plugin.
  *
- * When an assistant response contains the iteration-limit warning emitted by
- * QwenPaw ("Max iterations (N) reached") or fails with an LLM / first-token
- * timeout, this plugin renders a hint and a "继续" button below the response.
- * Clicking it submits "继续" to the current agent through the public
- * `window.QwenPaw.chat.submit` API.
+ * When an assistant response contains an iteration-limit warning emitted by
+ * QwenPaw ("Max iterations (N) reached" or
+ * "[Warning] Agent '<name>' has reached the maximum number of iterations.")
+ * or fails with an LLM / first-token timeout, this plugin renders a hint and a
+ * "继续" button below the response. Clicking it submits "继续" to the current
+ * agent through the public `window.QwenPaw.chat.submit` API.
  */
 import {
-  getMaxIterationsWarning,
+  getIterationWarning,
   getTimeoutWarning,
   isResponseInProgress,
+  type IterationWarning,
   type TimeoutWarningKind,
 } from "./detect";
 
 const PLUGIN_ID = "qwenpaw-continue-button";
 const CONTINUE_TEXT = "继续";
 
-function maxIterationsHint(maxIterations: number): string {
-  return `已达到单次回复最大工具调用上限（${maxIterations}次），点击按钮以继续：`;
+function iterationHint(warning: IterationWarning): string {
+  return warning.limit !== null
+    ? `已达到单次回复最大工具调用上限（${warning.limit}次），点击按钮以继续：`
+    : "已达到单次回复最大迭代次数，点击按钮以继续：";
 }
 
 function timeoutHint(kind: TimeoutWarningKind): string {
@@ -133,10 +137,10 @@ export function registerContinueButton(): { dispose(): void } | undefined {
     ({ data }) => {
       if (isResponseInProgress(data)) return null;
 
-      const maxIterations = getMaxIterationsWarning(data);
+      const iterationWarning = getIterationWarning(data);
       let hint: string | null = null;
-      if (maxIterations !== null) {
-        hint = maxIterationsHint(maxIterations);
+      if (iterationWarning !== null) {
+        hint = iterationHint(iterationWarning);
       } else {
         const timeoutKind = getTimeoutWarning(data);
         if (timeoutKind !== null) hint = timeoutHint(timeoutKind);
